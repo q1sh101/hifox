@@ -616,6 +616,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │  layer 1: XUL key removal                            │
   │           disable browser shortcuts at DOM level     │
   │           (22 always + 8 devtools if !debug)         │
+  │           missing ids -> _hifox.webapp.missing_keys  │
   │                                                      │
   │  layer 2: keydown listener                           │
   │           catch remaining browser combos             │
@@ -727,6 +728,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │  webapp/shared/webapp.cfg                                        │
   │    lockPref("_autoconfig.profile", <dir>)        <── active dir  │
   │    lockPref("_autoconfig.error", <msg>)          <── JS catch    │
+  │    _hifox.webapp.missing_keys (pref)             <── key ids     │
   │                                                                  │
   │  generate_pref_dump.cfg                                          │
   │    generated_pref_dump.txt                       <── success     │
@@ -753,6 +755,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │  _hifox.ui_seeded       ── diagnostic only (not checked)         │
   │  _hifox.alpenglow_seeded ── diagnostic only (not checked)        │
   │  _hifox.pref_count      ── diagnostic only (not checked)         │
+  │  _hifox.webapp.missing_keys ── diagnostic only (not checked)     │
   │  _hifox.error.*         ── diagnostic only (visible in dump)     │
   └──────────────────────────────────────────────────────────────────┘
 ```

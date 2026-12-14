@@ -44,18 +44,18 @@ _run() {
     exec "${_launcher_argv[@]}" "$@"
   fi
   if [[ "${_ff}" == "flatpak" ]]; then
-    exec flatpak run org.mozilla.firefox "$@"
+    exec flatpak run --env=MOZ_CRASHREPORTER_DISABLE=1 org.mozilla.firefox "$@"
   else
-    exec "${_ff}" "$@"
+    MOZ_CRASHREPORTER_DISABLE=1 exec "${_ff}" "$@"
   fi
 }
 
 _run_direct() {
   # webapp/menu paths skip HIFOX_LAUNCHER; per-webapp hooks own that wrapping
   if [[ "${_ff}" == "flatpak" ]]; then
-    exec flatpak run org.mozilla.firefox "$@"
+    exec flatpak run --env=MOZ_CRASHREPORTER_DISABLE=1 org.mozilla.firefox "$@"
   else
-    exec "${_ff}" "$@"
+    MOZ_CRASHREPORTER_DISABLE=1 exec "${_ff}" "$@"
   fi
 }
 

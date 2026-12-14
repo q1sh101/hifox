@@ -140,6 +140,8 @@ _hifox_verify() {
     'dom.security.https_only_mode|true|HTTPS-only mode'
     'toolkit.telemetry.enabled|false|telemetry disabled'
     'network.dns.echconfig.enabled|true|encrypted client hello'
+    'network.trr.mode|3|DNS over HTTPS only'
+    'network.trr.uri|"https://mozilla.cloudflare-dns.com/dns-query"|DoH resolver pinned'
     'media.eme.enabled|false|DRM disabled'
     'webgl.disabled|true|WebGL disabled'
     'privacy.sanitize.sanitizeOnShutdown|true|shutdown sanitization'
@@ -147,6 +149,10 @@ _hifox_verify() {
     'app.normandy.enabled|false|remote experiments disabled'
     'security.OCSP.require|true|OCSP hard-fail'
     'security.enterprise_roots.enabled|false|system CA import blocked'
+    'browser.ai.control.default|"blocked"|AI features blocked'
+    'permissions.manager.remote.enabled|false|remote permissions disabled'
+    'network.lna.websocket.enabled|true|WebSocket local network checks'
+    'permissions.default.loopback-network|2|localhost access blocked'
   )
 
   local -A check_keys=()
