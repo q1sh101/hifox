@@ -169,7 +169,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
        │   │    ├── register in profiles.ini (next [ProfileN])   │
        │   │    ├── fix StartWithLastProfile -> 1                │
        │   │    └── create dir ──> copy shared CSS               │
-       │   │  homepage ──> hifox.css + logo (default-named)      │
+       │   │  homepage ──> hifox.css + logo (declared default)   │
        │   │  user.js ──> copy to ALL profiles last ──> lock each│
        │   └─────────────────────────────────────────────────────┘
        │

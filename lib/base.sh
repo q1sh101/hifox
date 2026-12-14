@@ -26,6 +26,11 @@ _check_command() {
   command -v "${name}" &>/dev/null
 }
 
+_firefox_install_dirs() {
+  printf '%s\n' ${HIFOX_FIREFOX_DIR:+"${HIFOX_FIREFOX_DIR}"} \
+    /usr/lib/firefox /usr/lib64/firefox /usr/lib/firefox-esr /opt/firefox
+}
+
 _list_installations() {
   local cand
   if _check_command flatpak; then
@@ -56,9 +61,9 @@ _list_installations() {
   fi
 
   local idir=""
-  for cand in ${HIFOX_FIREFOX_DIR:+"${HIFOX_FIREFOX_DIR}"} /usr/lib/firefox /usr/lib64/firefox /usr/lib/firefox-esr /opt/firefox; do
+  while IFS= read -r cand; do
     [[ -f "${cand}/application.ini" ]] && idir="${cand}" && break
-  done
+  done < <(_firefox_install_dirs)
   if [[ -n "${idir}" ]]; then
     echo "standard|${HOME}/.mozilla/firefox|/etc/firefox/policies|${idir}"
   fi
@@ -393,6 +398,7 @@ _chattr_unlock() {
     if (exec </dev/tty) 2>/dev/null; then
       # shellcheck disable=SC2024  # redirect is intentional for tty input
       sudo chattr -i "${f}" </dev/tty || return 1
+      _chattr_probed=""  # the password just given lets sudo -n re-lock
     else
       warn "no terminal for sudo - run manually: sudo chattr -i ${f}"
       return 1
@@ -407,6 +413,13 @@ _is_valid_webapp_name() {
     ''|*[!A-Za-z0-9._-]*) return 1 ;;
   esac
   return 0
+}
+
+# a webapp needs both files: a bare directory must not become a profile
+_is_webapp() {
+  local name="$1"
+  _is_valid_webapp_name "${name}" || return 1
+  [[ -f "${_dir}/webapp/${name}/${name}.desktop" && -f "${_dir}/webapp/${name}/prefs.cfg" ]]
 }
 
 # narrows the Flatpak manifest; of the raw devices only the GPU stays
@@ -475,13 +488,10 @@ _generate_autoconfig() {
   for wdir in "${_dir}/webapp"/*/; do
     [[ -d "${wdir}" ]] || continue
     wn=$(basename "${wdir}")
-    [[ "${wn}" == "shared" ]] && continue
-    _is_valid_webapp_name "${wn}" || continue
+    _is_webapp "${wn}" || continue
     echo "  if (profileDir === \"${wn}\") {"
     echo "    isWebapp = true;"
-    if [[ -f "${wdir}/prefs.cfg" ]]; then
-      sed 's/^/    /' "${wdir}/prefs.cfg" || return 1
-    fi
+    sed 's/^/    /' "${wdir}/prefs.cfg" || return 1
     echo "  }"
     echo ""
   done

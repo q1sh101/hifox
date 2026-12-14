@@ -237,6 +237,40 @@ _desktop_contract() {
     && [[ ! -L "${apps}/org.mozilla.firefox.desktop" && ! -L "${icon}" ]]
 }
 
+_relock_contract() {  # <root> - the password given to unlock also re-locks what deploy wrote
+  local root="$1" f files=("$1/policies/policies.json" "$1/profiles/p1/user.js")
+  mkdir -p "${root}/state" "${root}/policies" "${root}/profiles/p1"
+  printf '[Profile0]\nName=p1\nIsRelative=1\nPath=p1\nDefault=1\n' > "${root}/profiles/profiles.ini"
+  for f in "${files[@]}"; do printf 'old\n' > "${f}"; : > "${root}/state/${f//\//_}"; done
+  printf 'source "%s/lib/base.sh"; source "%s/lib/deploy.sh"; _dir="%s"; s="%s/state"\n' \
+    "${_dir}" "${_dir}" "${_dir}" "${root}" > "${root}/driver"
+  cat >> "${root}/driver" <<'EOF'
+# sudo -n works only after the password, like a cached ticket; a state file marks chattr +i
+sudo() {
+  if [[ "$1" == -n ]]; then shift; [[ -e "${s}/ticket" ]] || return 1; else : > "${s}/ticket"; fi
+  case "${2:-}" in +i) : > "${s}/${3//\//_}" ;; -i) rm -f "${s}/${3//\//_}" ;; *) echo Usage ;; esac
+}
+lsattr() { if [[ -e "${s}/${1//\//_}" ]]; then echo "----i---- $1"; else echo "--------- $1"; fi; }
+_deploy_policies "${s%/state}/policies"; _deploy_userjs "${s%/state}/profiles"
+EOF
+  script -qefc "bash ${root}/driver" /dev/null >/dev/null 2>&1 || return 1
+  for f in "${files[@]}"; do [[ -e "${root}/state/${f//\//_}" ]] || return 1; done
+}
+
+_homepage_contract() {
+  local root="$1" pdir="$1/profiles"
+  mkdir -p "${pdir}/main" "${pdir}/old.default-release"
+  printf '[Profile0]\nName=main\nIsRelative=1\nPath=main\nDefault=1\n' > "${pdir}/profiles.ini"
+  (
+    source "${_dir}/lib/base.sh"; source "${_dir}/lib/deploy.sh"; _dir="${_dir}"
+    _deploy_homepage "${pdir}"
+  ) >/dev/null 2>&1
+  # the declared default gets branding whatever its name; a default-named leftover does not
+  cmp -s "${_dir}/config/hifox.css" "${pdir}/main/chrome/userContent.css" \
+    && cmp -s "${_dir}/docs/hifox.png" "${pdir}/main/chrome/hifox.png" \
+    && [[ ! -e "${pdir}/old.default-release/chrome" ]]
+}
+
 _deploy_profile_safety() {
   local root="$1"
   local home="${root}/home" pdir profile outside rc=0
@@ -579,6 +613,8 @@ _test "policy invariants" _policy_contract
 _test "ublock-update moves only the pin and refuses a foreign URL" _ublock_update_contract "${_tmpdir}/ublock"
 _test "desktop generation replaces symlinked entries" _desktop_contract "${_tmpdir}/desktop"
 _test "profile deployment containment" _deploy_profile_safety "${_tmpdir}/deploy"
+_test "a password given to unlock also re-locks" _relock_contract "${_tmpdir}/relock"
+_test "homepage follows profiles.ini, not the directory name" _homepage_contract "${_tmpdir}/homepage"
 
 _section verification
 while IFS='|' read -r mode label; do

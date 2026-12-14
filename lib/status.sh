@@ -21,7 +21,7 @@ hifox_status() {
         [[ -d "${profile}" ]] || continue
         local name
         name="$(basename "${profile}")"
-        if [[ "${profile}" != "${default_profile}" ]] && [[ ! -d "${_dir}/webapp/${name}" ]]; then
+        if [[ "${profile}" != "${default_profile}" ]] && ! _is_webapp "${name}"; then
           ((orphan_count++)) || true
           continue
         fi
@@ -44,7 +44,7 @@ hifox_status() {
         [[ -d "${profile}" ]] || continue
         local name
         name="$(basename "${profile}")"
-        if [[ -d "${_dir}/webapp/${name}" ]]; then
+        if _is_webapp "${name}"; then
           local webapp_css="${profile}/chrome/userChrome.css"
           if [[ ! -f "${webapp_css}" ]]; then
             warn "${name}  MISSING userChrome.css"

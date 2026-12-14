@@ -76,15 +76,12 @@ _deploy_policies() {
     sudo -n chmod 755 /etc/firefox "${policies_dir}" 2>/dev/null || true
   fi
 
-  local can_chattr=false
-  _can_sudo_chattr && can_chattr=true
-
   # idempotent: skip chattr cycle when content matches (no-TTY watcher refire safe).
   if _file_matches "${src}" "${dst}"; then
     local tag=""
     if _is_immutable "${dst}"; then
       tag=", immutable"
-    elif ${can_chattr}; then
+    elif _can_sudo_chattr; then
       if _relock_file "${dst}" policies.json; then
         tag=", immutable"
       fi
@@ -95,13 +92,13 @@ _deploy_policies() {
 
   _chattr_unlock "${dst}" || die "cannot unlock ${dst} (immutable)"
   if ! _install_file "${src}" "${dst}"; then
-    if ${can_chattr} && [[ -f "${dst}" ]]; then
+    if _can_sudo_chattr && [[ -f "${dst}" ]]; then
       _relock_file "${dst}" policies.json || true
     fi
     die "cannot write ${dst}"
   fi
   local tag=""
-  if ${can_chattr} && _relock_file "${dst}" policies.json; then
+  if _can_sudo_chattr && _relock_file "${dst}" policies.json; then
     tag=", immutable"
   fi
   ok "policies.json ($(_policy_count "${src}") policies${tag})"
@@ -116,9 +113,6 @@ _deploy_userjs() {
   count=$(grep -c 'user_pref' "${src}" 2>/dev/null || true)
   count=${count:-0}
 
-  local can_chattr=false
-  _can_sudo_chattr && can_chattr=true
-
   local profile target found=0
   while IFS= read -r profile; do
     [[ -d "${profile}" ]] || continue
@@ -126,7 +120,7 @@ _deploy_userjs() {
     target="${profile}/user.js"
     # idempotent: skip chattr cycle when user.js matches (no-TTY watcher refire safe).
     if _file_matches "${src}" "${target}"; then
-      if ${can_chattr} && ! _is_immutable "${target}"; then
+      if _can_sudo_chattr && ! _is_immutable "${target}"; then
         _relock_file "${target}" "$(basename "${profile}"): user.js" || true
       fi
       ((deployed++)) || true
@@ -136,12 +130,12 @@ _deploy_userjs() {
       warn "cannot unlock user.js in $(basename "${profile}") (immutable)"; continue
     fi
     if ! _install_file "${src}" "${target}"; then
-      if ${can_chattr} && [[ -f "${target}" ]]; then
+      if _can_sudo_chattr && [[ -f "${target}" ]]; then
         _relock_file "${target}" "$(basename "${profile}"): user.js" || true
       fi
       warn "cannot copy user.js to $(basename "${profile}")"; continue
     fi
-    if ${can_chattr}; then
+    if _can_sudo_chattr; then
       _relock_file "${target}" "$(basename "${profile}"): user.js" || true
     fi
     ((deployed++)) || true
@@ -156,7 +150,7 @@ _deploy_userjs() {
     return 0
   fi
   local immutable=""
-  ${can_chattr} && immutable=", immutable"
+  _can_sudo_chattr && immutable=", immutable"
   ok "user.js -> ${deployed} profiles (${count} prefs${immutable})"
 }
 
@@ -168,29 +162,23 @@ _deploy_homepage() {
     warn "homepage: assets missing"
     return 0
   fi
-  [[ -d "${profiles_dir}" ]] || return 0
-
-  local count=0 candidates=0 p name css_dst logo_dst
-  for p in "${profiles_dir}"/*; do
-    [[ -d "${p}" ]] || continue
-    name=$(basename "${p}")
-    case "${name}" in
-      default-release|default|*.default-release*|*.default) ;;
-      *) continue ;;
-    esac
-    ((candidates++)) || true
-    mkdir -p "${p}/chrome" || { warn "homepage: cannot create chrome dir: ${name}"; continue; }
-    css_dst="${p}/chrome/userContent.css"
-    logo_dst="${p}/chrome/hifox.png"
-    if { _file_matches "${css_src}" "${css_dst}" || _install_file "${css_src}" "${css_dst}"; } \
-      && { _file_matches "${logo_src}" "${logo_dst}" || _install_file "${logo_src}" "${logo_dst}"; }; then
-      ((count++)) || true
-    fi
-  done
-  if (( count > 0 )); then
-    ok "homepage: hifox branding -> ${count} profiles"
-  elif (( candidates > 0 )); then
-    warn "homepage: copy failed (${candidates} candidates, 0 succeeded)"
+  # resolved through profiles.ini: the main profile directory may have any name
+  local p state=0 name css_dst logo_dst
+  p=$(_find_profile "${profiles_dir}" 2>/dev/null) || state=$?
+  case "${state}" in
+    0) ;;
+    1) return 0 ;;
+    *) warn "homepage: default profile unresolved"; return 0 ;;
+  esac
+  name=$(basename "${p}")
+  mkdir -p "${p}/chrome" || { warn "homepage: cannot create chrome dir: ${name}"; return 0; }
+  css_dst="${p}/chrome/userContent.css"
+  logo_dst="${p}/chrome/hifox.png"
+  if { _file_matches "${css_src}" "${css_dst}" || _install_file "${css_src}" "${css_dst}"; } \
+    && { _file_matches "${logo_src}" "${logo_dst}" || _install_file "${logo_src}" "${logo_dst}"; }; then
+    ok "homepage: hifox branding -> ${name}"
+  else
+    warn "homepage: copy failed (${name})"
   fi
 }
 
@@ -299,8 +287,8 @@ _deploy_webapp_profiles() {
     [[ -d "${wdir}" ]] || continue
     wname=$(basename "${wdir}")
     [[ "${wname}" == "shared" ]] && continue
-    if ! _is_valid_webapp_name "${wname}"; then
-      warn "skipping invalid webapp name: ${wname}"
+    if ! _is_webapp "${wname}"; then
+      warn "skipping ${wname}: needs a valid name, ${wname}.desktop and prefs.cfg"
       continue
     fi
 
@@ -382,8 +370,7 @@ _deploy_desktop_entries() {
   for wdir in "${_dir}/webapp"/*/; do
     [[ -d "${wdir}" ]] || continue
     wname=$(basename "${wdir}")
-    [[ "${wname}" == "shared" ]] && continue
-    _is_valid_webapp_name "${wname}" || continue
+    _is_webapp "${wname}" || continue
 
     local icon_target=""
     if [[ -f "${wdir}/${wname}.png" ]]; then
@@ -399,7 +386,6 @@ _deploy_desktop_entries() {
       fi
     fi
 
-    [[ -f "${wdir}/${wname}.desktop" ]] || continue
     local desktop_file="${desktop_dir}/org.mozilla.firefox.${wname}-web.desktop"
     expected+=("$(basename "${desktop_file}")")
     local content desktop_tmp
@@ -437,7 +423,7 @@ _deploy_desktop_entries() {
     stripped="${stripped%@*}"
     stripped="${stripped%-web}"
     rm -f "${entry}"
-    if [[ ! -d "${_dir}/webapp/${stripped}" ]]; then
+    if ! _is_webapp "${stripped}"; then
       command rm -f "${pixmap_dir}/${stripped}.png" "${pixmap_dir}/${stripped}"-[0-9]*.png 2>/dev/null || true
     fi
     ok "pruned: $(basename "${entry}")"

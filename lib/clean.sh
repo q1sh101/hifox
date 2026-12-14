@@ -81,7 +81,7 @@ hifox_clean() {
         permissions.sqlite \
         notification-store.json
       do
-        if [[ "${target}" == gmp-* && -d "${_dir}/webapp/${name}" ]]; then
+        if [[ "${target}" == gmp-* ]] && _is_webapp "${name}"; then
           continue
         fi
         if [[ -e "${profile}/${target}" || -L "${profile}/${target}" ]]; then

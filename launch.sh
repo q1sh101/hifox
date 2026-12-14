@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+source "${_dir}/lib/base.sh"
+
 _pinned_target=""
 if [[ "${1:-}" == "--target" ]]; then
   case "${2:-}" in
@@ -22,12 +26,12 @@ _find_firefox() {
   fi
   if [[ "${target}" == "standard" || -z "${target}" ]]; then
     local cand bin
-    for cand in ${HIFOX_FIREFOX_DIR:+"${HIFOX_FIREFOX_DIR}"} /usr/lib/firefox /usr/lib64/firefox /usr/lib/firefox-esr /opt/firefox; do
+    while IFS= read -r cand; do
       [[ -f "${cand}/application.ini" ]] || continue
       for bin in "${cand}/firefox" "${cand}/firefox-esr"; do
         [[ -x "${bin}" ]] && echo "${bin}" && return 0
       done
-    done
+    done < <(_firefox_install_dirs)
   fi
   return 1
 }
