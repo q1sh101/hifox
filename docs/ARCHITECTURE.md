@@ -570,7 +570,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │  │            │   │            │   │            │   │            │   │
   │  │  strict    │   │ allow:     │   │  allow:    │   │  allow:    │   │
   │  │  locks     │   │  mic       │   │  DRM       │   │  whatever  │   │
-  │  │            │   │  camera    │   │  Widevine  │   │  it needs  │   │
+  │  │            │   │  screen    │   │  Widevine  │   │  it needs  │   │
   │  │            │   │  autoplay  │   │            │   │            │   │
   │  └────────────┘   └────────────┘   └────────────┘   └────────────┘   │
   │        ╳                 ╳                ╳               ╳          │
@@ -586,7 +586,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   ┌──────────┬──────────────────────────────────────────────┐
   │  main    │  strict default profile                      │
   ├──────────┼──────────────────────────────────────────────┤
-  │ discord  │  autoplay, mic, camera                       │
+  │ discord  │  autoplay, mic, screen share                 │
   ├──────────┼──────────────────────────────────────────────┤
   │ netflix  │  DRM (Widevine)                              │
   ├──────────┼──────────────────────────────────────────────┤
