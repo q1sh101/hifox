@@ -409,6 +409,57 @@ _is_valid_webapp_name() {
   return 0
 }
 
+# narrows the Flatpak manifest; of the raw devices only the GPU stays
+# never --env= here: an override env outlives flatpak run --sandbox
+# shellcheck disable=SC2034  # read by deploy.sh and verify.sh
+_flatpak_override_flags=(
+  --disallow=devel
+  --nosocket=x11
+  --nosocket=cups
+  --nosocket=pcsc
+  --nodevice=all
+  --device=dri
+  --system-no-talk-name=org.freedesktop.NetworkManager
+  '--no-talk-name=org.gtk.vfs.*'
+  --nofilesystem=xdg-run/speech-dispatcher
+  --nofilesystem=/run/udev
+)
+
+_flatpak_override_file() {
+  echo "${XDG_DATA_HOME:-${HOME}/.local/share}/flatpak/overrides/org.mozilla.firefox"
+}
+
+# effective text (flatpak info --show-permissions) omits denied items, so there absence means removed
+_flatpak_override_unmet() {  # <recorded|effective> <keyfile text> - print each managed flag not in force
+  local mode="$1" keyfile="$2" flag section key name grant
+  for flag in "${_flatpak_override_flags[@]}"; do
+    grant=0
+    case "${flag}" in
+      --disallow=*) section="Context" key="features" name="${flag#*=}" ;;
+      --nosocket=*) section="Context" key="sockets" name="${flag#*=}" ;;
+      --nodevice=*) section="Context" key="devices" name="${flag#*=}" ;;
+      --device=*) section="Context" key="devices" name="${flag#*=}" grant=1 ;;
+      --nofilesystem=*) section="Context" key="filesystems" name="${flag#*=}" ;;
+      --system-no-talk-name=*) section="System Bus Policy" key="${flag#*=}" name="" ;;
+      --no-talk-name=*) section="Session Bus Policy" key="${flag#*=}" name="" ;;
+      *) printf '%s\n' "${flag}"; continue ;;
+    esac
+    awk -v mode="${mode}" -v section="[${section}]" -v key="${key}" -v name="${name}" -v grant="${grant}" '
+      /^\[/ { in_section = ($0 == section); next }
+      in_section && index($0, key "=") == 1 {
+        value = substr($0, length(key) + 2)
+        if (name == "") { denied = (value == "none"); granted = !denied; next }
+        n = split(value, items, ";")
+        for (i = 1; i <= n; i++) {
+          if (items[i] == "!" name) denied = 1
+          if (items[i] == name || index(items[i], name ":") == 1) granted = 1
+        }
+      }
+      END { exit (grant ? !granted : (mode == "recorded" ? !denied : granted)) }
+    ' <<< "${keyfile}" || printf '%s\n' "${flag}"
+  done
+}
+
 _generate_autoconfig() {
   local wcfg="${_dir}/webapp/shared/webapp.cfg"
   # Guard the webapp.cfg split marker; awk generation depends on exactly one.

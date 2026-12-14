@@ -47,6 +47,8 @@ hifox status
 - Stops the selected Firefox target only when drift is proven; a missing or stale dump is reported as pending a restart, not as failure.
 - Turns Firefox updates into reviewable pref diffs through per-target `generated_pref_dump.<target>.txt`.
 - Runs webapps as isolated Firefox profiles with per-app unlocks for things like microphone, screen share, or DRM.
+- Pins uBlock Origin to one AMO file; its filter lists still update.
+- On Flatpak, narrows the sandbox with a merged `flatpak override --user`: of the devices only the GPU stays.
 - Treats the repo as the source of truth: edit config, save, deploy, verify.
 
 ## commands
@@ -60,6 +62,7 @@ hifox clean                                   remove stale remnants while Firefo
 hifox purge [--flatpak|--standard]            delete profile data after confirmation
 hifox logs                                    follow deploy and verify logs
 hifox watch install|remove|status             manage systemd file watchers
+hifox ublock-update                           pin uBlock to the current AMO version and deploy
 hifox install-systemconfig                    refresh Flatpak autoconfig + policies
 ```
 

@@ -112,6 +112,13 @@ case "${cmd}" in
       *)       die "usage: hifox watch <install|remove|status>" ;;
     esac
     ;;
+  ublock-update)
+    [[ $# -le 1 ]] || die "ublock-update takes no arguments"
+    _acquire_operation_lock
+    hifox_ublock_update
+    hifox_deploy
+    log "next: restart Firefox to install the pinned uBlock, then run: hifox verify"
+    ;;
   install-systemconfig)
     [[ $# -le 1 ]] || die "install-systemconfig takes no arguments"
     _acquire_operation_lock
@@ -129,6 +136,7 @@ case "${cmd}" in
     log "  watch   install                 auto-deploy on repo file changes"
     log "  watch   remove                  disable auto-deploy"
     log "  watch   status                  show watcher status"
+    log "  ublock-update                   pin uBlock to the current AMO version and deploy"
     log "  install-systemconfig            refresh Flatpak autoconfig + policies"
     exit 1
     ;;

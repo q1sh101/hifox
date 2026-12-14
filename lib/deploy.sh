@@ -7,6 +7,47 @@ _policy_count() {
     "$1" 2>/dev/null || echo "?"
 }
 
+hifox_ublock_update() {
+  _require_command curl
+  _require_command python3
+  local src="${_dir}/config/policies.json" url tmp
+  url=$(curl -fsS --proto '=https' --max-time 30 --max-filesize 2000000 \
+      https://addons.mozilla.org/api/v5/addons/addon/ublock-origin/ \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["current_version"]["file"]["url"])') \
+    || die "cannot read the current uBlock version from AMO"
+  [[ "${url}" =~ ^https://addons\.mozilla\.org/firefox/downloads/file/[0-9]+/ublock_origin-[0-9.]+\.xpi$ ]] \
+    || die "unexpected uBlock download URL from AMO: ${url}"
+  tmp=$(mktemp "${src}.XXXXXX") || die "cannot write next to policies.json"
+  trap 'rm -f -- "${tmp:-}"' EXIT
+  if ! python3 - "${src}" "${url}" > "${tmp}" <<'PY'
+import json, re, sys
+src, url = sys.argv[1], sys.argv[2]
+text = open(src).read()
+start = text.index('"uBlock0@raymondhill.net"')
+tail, n = re.subn(r'("install_url":\s*")[^"]*"', lambda m: m.group(1) + url + '"', text[start:], count=1)
+out = text[:start] + tail
+if n != 1 or json.loads(out)["policies"]["ExtensionSettings"]["uBlock0@raymondhill.net"]["install_url"] != url:
+    sys.exit("uBlock install_url not found")
+sys.stdout.write(out)
+PY
+  then
+    rm -f -- "${tmp}"
+    die "cannot update uBlock in policies.json"
+  fi
+  if cmp -s -- "${tmp}" "${src}"; then
+    rm -f -- "${tmp}"
+    trap - EXIT
+    ok "uBlock already pinned to the current AMO version"
+    return 0
+  fi
+  if ! chmod --reference="${src}" -- "${tmp}" || ! mv -f -- "${tmp}" "${src}"; then
+    rm -f -- "${tmp}"
+    die "cannot replace policies.json"
+  fi
+  trap - EXIT
+  ok "uBlock pinned: ${url##*/}"
+}
+
 _relock_file() {
   local file="$1" label="$2"
   sudo -n chattr +i "${file}" 2>/dev/null && return 0
@@ -187,6 +228,28 @@ _deploy_autoconfig() {
   rm -f "${tmp}"
   trap - EXIT
   ok "autoconfig.cfg (generated)"
+}
+
+_deploy_flatpak_override() {
+  local unmet permissions note=", unchanged"
+  _require_command flatpak
+  # merge, never reset: operator-owned override entries must survive
+  unmet=$(_flatpak_override_unmet recorded "$(cat -- "$(_flatpak_override_file)" 2>/dev/null)")
+  if [[ -n "${unmet}" ]]; then
+    flatpak override --user "${_flatpak_override_flags[@]}" org.mozilla.firefox \
+      || die "cannot apply flatpak override"
+    unmet=$(_flatpak_override_unmet recorded "$(cat -- "$(_flatpak_override_file)" 2>/dev/null)")
+    [[ -z "${unmet}" ]] || die "flatpak override applied, but not recorded: ${unmet//$'\n'/ }"
+    note=""
+  fi
+  # a system or global override can still grant what the user file removes
+  if permissions=$(flatpak info --show-permissions org.mozilla.firefox 2>/dev/null); then
+    unmet=$(_flatpak_override_unmet effective "${permissions}")
+    [[ -z "${unmet}" ]] || die "flatpak override recorded, but not effective: ${unmet//$'\n'/ }"
+  else
+    warn "cannot read effective Flatpak permissions; override effect unverified"
+  fi
+  ok "flatpak override (${#_flatpak_override_flags[@]} flags${note})"
 }
 
 _register_profile() {
@@ -388,8 +451,8 @@ hifox_deploy() {
   local installations
   installations=$(_active_installations) || die "cannot determine active Firefox installation"
   [[ -n "${installations}" ]] || die "no active Firefox installation"
-  local check_type check_pdir check_poldir check_sdir profile_state
-  while IFS='|' read -r check_type check_pdir check_poldir check_sdir; do
+  local check_type check_pdir profile_state
+  while IFS='|' read -r check_type check_pdir _ _; do
     [[ -e "${check_pdir}/profiles.ini" || -L "${check_pdir}/profiles.ini" ]] || continue
     profile_state=0
     _list_profile_paths "${check_pdir}" >/dev/null 2>&1 || profile_state=$?
@@ -409,6 +472,9 @@ hifox_deploy() {
     if (
       _deploy_policies "${poldir}" "${sdir}"
       _deploy_autoconfig "${sdir}"
+      if [[ "${type}" == "flatpak" ]]; then
+        _deploy_flatpak_override
+      fi
       _deploy_webapp_profiles "${pdir}"
       _deploy_homepage "${pdir}"
       _deploy_userjs "${pdir}"

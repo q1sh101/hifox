@@ -188,6 +188,27 @@ _hifox_verify() {
       esac
     done
 
+    if [[ "${type}" == "flatpak" ]]; then
+      local override_file permissions unmet_flag
+      override_file="$(_flatpak_override_file)"
+      if [[ -e "${override_file}" && ! -r "${override_file}" ]]; then
+        unavailable+=("UNREADABLE: flatpak override")
+      else
+        while IFS= read -r unmet_flag; do
+          [[ -n "${unmet_flag}" ]] || continue
+          confirmed+=("MISSING: flatpak override ${unmet_flag}")
+        done < <(_flatpak_override_unmet recorded "$(cat -- "${override_file}" 2>/dev/null)")
+      fi
+      if permissions=$(flatpak info --show-permissions org.mozilla.firefox 2>/dev/null); then
+        while IFS= read -r unmet_flag; do
+          [[ -n "${unmet_flag}" ]] || continue
+          confirmed+=("NOT EFFECTIVE: flatpak override ${unmet_flag}")
+        done < <(_flatpak_override_unmet effective "${permissions}")
+      else
+        unavailable+=("UNREADABLE: flatpak effective permissions")
+      fi
+    fi
+
     local profile_paths="" profile_paths_state=0
     profile_paths=$(_all_profile_paths "${pdir}" 2>/dev/null) || profile_paths_state=$?
     if (( profile_paths_state == 2 || profile_paths_state == 3 || profile_paths_state == 4 )); then

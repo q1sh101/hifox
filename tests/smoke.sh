@@ -160,13 +160,38 @@ _autoconfig_contract() {
 
 _policy_contract() {
   python3 - "${_dir}/config/policies.json" <<'PY'
-import json, sys
+import json, re, sys
 p = json.load(open(sys.argv[1]))["policies"]
 assert p["ExtensionSettings"]["*"]["installation_mode"] == "blocked"
 assert p["ExtensionSettings"]["uBlock0@raymondhill.net"]["installation_mode"] == "force_installed"
+assert p["ExtensionSettings"]["uBlock0@raymondhill.net"]["updates_disabled"] is True
+# a redirecting URL never equals the installed sourceURI, so Firefox downloads it at every start
+assert re.fullmatch(r"https://addons\.mozilla\.org/firefox/downloads/file/\d+/ublock_origin-[\d.]+\.xpi",
+                    p["ExtensionSettings"]["uBlock0@raymondhill.net"]["install_url"])
 assert p["SSLVersionMin"] == "tls1.2"
 assert p["DisableSafeMode"] and p["DisableMasterPasswordCreation"]
 PY
+}
+
+_ublock_pin() {  # <repo> <AMO file url> - ublock-update against a faked AMO reply
+  local amo_url="$2"
+  (
+    source "${_dir}/lib/base.sh"; source "${_dir}/lib/deploy.sh"; _dir="$1"
+    curl() { printf '{"current_version":{"file":{"url":"%s"}}}' "${amo_url}"; }
+    hifox_ublock_update
+  ) >/dev/null 2>&1
+}
+
+_ublock_update_contract() {
+  local root="$1" policy="$1/config/policies.json" pinned next before
+  mkdir -p "${root}/config"; command cp -f "${_dir}/config/policies.json" "${policy}"
+  pinned=$(grep -o 'https://addons[^"]*/ublock_origin-[^"]*' "${policy}")
+  next="https://addons.mozilla.org/firefox/downloads/file/1/ublock_origin-9.9.9.xpi"
+  before=$(<"${policy}")
+  _ublock_pin "${root}" "${pinned}" && [[ "$(<"${policy}")" == "${before}" ]] || return 1
+  _ublock_pin "${root}" "${next}" && [[ "$(<"${policy}")" == "${before//"${pinned}"/"${next}"}" ]] || return 1
+  ! _ublock_pin "${root}" "https://example.org/ublock.xpi" || return 1
+  grep -qF "${next}" "${policy}" && [[ "$(find "${root}/config" -type f | wc -l)" == 1 ]]
 }
 
 _desktop_contract() {
@@ -259,6 +284,11 @@ _make_verify_fixture() {
   REPO="${repo}" SOURCE="${_dir}" bash -c \
     'source "${SOURCE}/lib/base.sh"; _dir="${REPO}"; _generate_autoconfig' > "${sdir}/autoconfig.cfg"
   printf 'user_pref("_user_js.canary", "hifox");\n' > "${profile}/prefs.js"
+  mkdir -p "${home}/.local/share/flatpak/overrides"
+  printf '%s\n' '[Context]' 'sockets=!x11;!cups;!pcsc;' 'devices=!all;dri;' 'features=!devel;' \
+    'filesystems=!xdg-run/speech-dispatcher;!/run/udev;' '' \
+    '[System Bus Policy]' 'org.freedesktop.NetworkManager=none' '' \
+    '[Session Bus Policy]' 'org.gtk.vfs.*=none' > "${home}/.local/share/flatpak/overrides/org.mozilla.firefox"
   touch -t 200001010000 "${poldir}/policies.json" "${sdir}/defaults/pref/autoconfig.js" \
     "${sdir}/autoconfig.cfg" "${profile}/user.js"
   cp "${profile}/generated_pref_dump.txt" "${repo}/config/generated_pref_dump.${target}.txt"
@@ -328,18 +358,31 @@ _verify_case() {
         rm "${repo}/webapp/discord/prefs.cfg"; expect_stop=true; pattern='WRONG: discord: '
       fi
       ;;
+    override-flag)
+      sed -i 's/!cups;//' "${root}/home/.local/share/flatpak/overrides/org.mozilla.firefox"
+      expect_stop=true; pattern='MISSING: flatpak override --nosocket=cups'
+      ;;
+    override-ineffective) expect_stop=true; pattern='NOT EFFECTIVE: flatpak override --nosocket=x11' ;;
+    device-ineffective) expect_stop=true; pattern='NOT EFFECTIVE: flatpak override --nodevice=all' ;;
     *) return 1 ;;
   esac
   [[ ! -e "${baseline}" ]] || before=$(sha256sum "${baseline}")
 
   (
     source "${_dir}/lib/base.sh"; source "${_dir}/lib/deploy.sh"; source "${_dir}/lib/verify.sh"
-    _dir="${repo}"; HOME="${root}/home"
+    _dir="${repo}"; HOME="${root}/home"; XDG_DATA_HOME="${root}/home/.local/share"
     _active_installations() {
       [[ "${mode}" != no-install ]] || return 1
       printf 'x\n' >> "${calls}"; printf '%s|%s|%s|%s\n' "${target}" "${pdir}" "${poldir}" "${sdir}"
     }
     _stop_firefox() { : > "${stop_marker}"; }; _wait_firefox_stopped() { :; }; notify-send() { :; }
+    flatpak() {
+      case "${mode}" in
+        override-ineffective) printf '[Context]\nsockets=x11;\ndevices=dri;\n' ;;
+        device-ineffective) printf '[Context]\ndevices=all;dri;\n' ;;
+        *) printf '[Context]\nsockets=wayland;pulseaudio;\ndevices=dri;\n' ;;
+      esac
+    }
     if [[ "${mode}" == git-fail ]]; then git() { return 1; }; fi
     if [[ "${mode}" == compare-error ]]; then
       cmp() { local arg; for arg in "$@"; do [[ "${arg}" != "${repo}/config/policies.json" ]] || return 2; done; command cmp "$@"; }
@@ -533,6 +576,7 @@ _test "CLI grammar, names, and target state" _cli_contract
 _test "profile discovery and containment" _profile_contract "${_tmpdir}/profiles"
 _test "autoconfig and auto-discovered webapps" _autoconfig_contract "${_tmpdir}/autoconfig.cfg"
 _test "policy invariants" _policy_contract
+_test "ublock-update moves only the pin and refuses a foreign URL" _ublock_update_contract "${_tmpdir}/ublock"
 _test "desktop generation replaces symlinked entries" _desktop_contract "${_tmpdir}/desktop"
 _test "profile deployment containment" _deploy_profile_safety "${_tmpdir}/deploy"
 
@@ -565,6 +609,9 @@ webapp-pass|webapp overrides compose with global checks
 webapp-error|webapp producer error does not stop target
 webapp-drift|webapp global drift stops selected target
 webapp-bare|webapp without prefs.cfg is held to global checks
+override-flag|dropped override flag stops selected target
+override-ineffective|override not in effect stops selected target
+device-ineffective|device access still granted stops selected target
 EOF
 _test "standard target publishes its own baseline" \
   _verify_case "${_tmpdir}/verify-standard" baseline-missing standard

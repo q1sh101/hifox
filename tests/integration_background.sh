@@ -186,11 +186,22 @@ case "${0##*/}:${1:-}" in
         [[ -e "${HIFOX_IT_RELEASE}" ]] || exit 2
       fi
     fi
-    printf 'app/org.mozilla.firefox/x86_64/beta\n'
+    if [[ "${2:-}" == --show-permissions ]]; then
+      printf '[Context]\nsockets=wayland;pulseaudio;\ndevices=dri;\n'
+    else
+      printf 'app/org.mozilla.firefox/x86_64/beta\n'
+    fi
     ;;
   flatpak:ps)
     [[ -z "${HIFOX_IT_STOPPED:-}" || -e "${HIFOX_IT_STOPPED}" ]] \
       || printf 'org.mozilla.firefox\n'
+    ;;
+  flatpak:override)
+    mkdir -p "${XDG_DATA_HOME}/flatpak/overrides"
+    printf '%s\n' '[Context]' 'sockets=!x11;!cups;!pcsc;' 'devices=!all;dri;' 'features=!devel;' \
+      'filesystems=!xdg-run/speech-dispatcher;!/run/udev;' '' \
+      '[System Bus Policy]' 'org.freedesktop.NetworkManager=none' '' \
+      '[Session Bus Policy]' 'org.gtk.vfs.*=none' > "${XDG_DATA_HOME}/flatpak/overrides/org.mozilla.firefox"
     ;;
   flatpak:kill)
     if [[ -n "${HIFOX_IT_SHUTDOWN_PROFILE:-}" ]]; then

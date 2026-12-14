@@ -146,6 +146,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │ config/user.js ─────────────┼── copy > │ user.js             │
   │ config/hifox.css ───────────┼── copy > │ chrome/ (default)   │
   │ webapp/shared/webapp.css ───┼── copy > │ chrome/ (webapps)   │
+  │ _flatpak_override_flags ────┼─ merge > │ flatpak override    │
   │                             │          │                     │
   └─────────────────────────────┘          └─────────────────────┘
                                            user.js/policies may be made immutable
@@ -161,6 +162,9 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
        │   │                                                     │
        │   │  policies ──> validate JSON ──> copy ──> lock       │
        │   │  autoconfig ─> generate ──> copy                    │
+       │   │  flatpak only:                                      │
+       │   │    └── override ──> merge flags (never --reset)     │
+       │   │        └── re-check file + effective permissions    │
        │   │  webapp profiles                                    │
        │   │    ├── register in profiles.ini (next [ProfileN])   │
        │   │    ├── fix StartWithLastProfile -> 1                │
@@ -367,6 +371,7 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   │  autoconfig.js  ══ diff repo copy            │
   │  autoconfig.cfg ══ diff generated output     │
   │  user.js        ══ diff ALL profiles         │
+  │  override       ══ file + effective    (fp)  │
   └───────────────────┬──────────────────────────┘
                       ▼
   ┌──────────────────────────────────────────────┐
@@ -386,7 +391,9 @@ the deploy pipeline, verification, update detection, and webapp isolation. See
   A dump that is absent or older than the deployed config is not drift: hifox
   names the profiles that still need a restart and exits 0. Evidence hifox
   cannot trust counts as unreadable and leaves Firefox running; a wrong,
-  missing, or unlocked pref, or a changed deployed file, stops the browser.
+  missing, or unlocked pref, a changed deployed file, or an override flag
+  that is missing from the file or not in effect (flatpak info
+  --show-permissions) stops the browser.
 ```
 
 ## status

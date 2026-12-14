@@ -17,8 +17,8 @@ hifox_clean() {
   done <<< "${installations}"
 
   local -A clean_profile_lists=()
-  local list_type list_pdir list_poldir list_sdir profile_list list_state
-  while IFS='|' read -r list_type list_pdir list_poldir list_sdir; do
+  local list_pdir profile_list list_state
+  while IFS='|' read -r _ list_pdir _ _; do
     [[ -e "${list_pdir}" || -L "${list_pdir}" ]] || continue
     if [[ ! -d "${list_pdir}" ]] \
       || ! _canonical_contained_path "${HOME}" "${list_pdir}" >/dev/null; then

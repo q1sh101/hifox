@@ -256,13 +256,19 @@ hifox_purge() {
         case "${base}" in
           .|..|config|.config|.mozilla) continue ;;
         esac
-        rm -rf "${d:?}" 2>/dev/null && ok "cleared: ${base}" \
-          || { warn "cannot clear Flatpak data: ${base}"; ((removal_failures++)) || true; }
+        if rm -rf "${d:?}" 2>/dev/null; then
+          ok "cleared: ${base}"
+        else
+          warn "cannot clear Flatpak data: ${base}"; ((removal_failures++)) || true
+        fi
       done
     else
       if [[ -d "${HOME}/.cache/mozilla" ]]; then
-        rm -rf "${HOME:?}/.cache/mozilla" 2>/dev/null && ok "cleared: ~/.cache/mozilla" \
-          || { warn "cannot clear: ~/.cache/mozilla"; ((removal_failures++)) || true; }
+        if rm -rf "${HOME:?}/.cache/mozilla" 2>/dev/null; then
+          ok "cleared: ~/.cache/mozilla"
+        else
+          warn "cannot clear: ~/.cache/mozilla"; ((removal_failures++)) || true
+        fi
       fi
     fi
   done <<< "${installs}"
